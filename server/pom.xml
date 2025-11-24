@@ -1,0 +1,85 @@
+name: CI - Build client & server
+
+on:
+  push:
+    branches: [ main ]
+  pull_request:
+    branches: [ main ]
+
+jobs:
+  build:
+    name: Build client and server
+    runs-on: ubuntu-latest
+    defaults:
+      run:
+        shell: bash
+
+    steps:
+    - name: Checkout repo
+      uses: actions/checkout@v4
+
+    # -------------------
+    # Build Node (client)
+    # -------------------
+    - name: Setup Node.js
+      uses: actions/setup-node@v4
+      with:
+        node-version: '18'
+
+    - name: Cache npm
+      uses: actions/cache@v4
+      with:
+        path: |
+          **/node_modules
+          ~/.npm
+        key: ${{ runner.os }}-node-${{ hashFiles('**/client/package-lock.json') }}
+        restore-keys: |
+          ${{ runner.os }}-node-
+
+    - name: Install client dependencies
+      working-directory: client
+      run: npm ci
+
+    - name: Build client
+      working-directory: client
+      run: npm run build
+
+    # Optionally run client lint/tests here
+    # -------------------
+    # Build Java (server)
+    # -------------------
+    - name: Setup Java 17 (Temurin)
+      uses: actions/setup-java@v4
+      with:
+        distribution: 'temurin'
+        java-version: '17'
+
+    - name: Cache Maven repository
+      uses: actions/cache@v4
+      with:
+        path: ~/.m2/repository
+        key: ${{ runner.os }}-m2-${{ hashFiles('**/pom.xml') }}
+        restore-keys: |
+          ${{ runner.os }}-m2-
+
+    - name: Copy client build into server static (so server serves the frontend)
+      run: |
+        mkdir -p server/src/main/resources/static
+        rm -rf server/src/main/resources/static/*
+        cp -R client/build/* server/src/main/resources/static/
+      # continue even if client/build is empty (fail early if you prefer)
+
+    - name: Build server (Maven package)
+      working-directory: server
+      run: mvn -B package --file pom.xml
+
+    - name: Locate generated JAR
+      run: |
+        echo "Artifacts in server/target:"
+        ls -lah server/target || true
+
+    - name: Upload server jar artifact
+      uses: actions/upload-artifact@v4
+      with:
+        name: spring-websocket-chat-jar
+        path: server/target/*.jar
